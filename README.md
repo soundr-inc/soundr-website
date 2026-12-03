@@ -22,7 +22,23 @@ The `soundr-intake-mode` meta value in `public/index.html` is `netlify`. Set it 
 
 Before declaring intake live, verify that Netlify detects the `soundr-interest` form and retains actual authorized test submissions for each path: `artist`, `label`, `remixer`, and `producer-dj-waitlist` (the visible DJ waitlist). Email, first name and last name are required. Label name is validated on the Labels path only; role and artist/DJ name are optional. Check these fields, the combined hidden `name`, and hidden audience/path values. Check the spam folder as well as accepted submissions. A browser success message alone does not establish receipt. Monday lead forwarding is not connected by this repository.
 
-## Changes
+## Invitation CTA integration (source candidate, not activated)
+
+Keep `/remix-cycle-invite/be-good-matt-suave` as the invitation landing URL. Its layout is not in this repository; this candidate does not supply or select one. On either approved layout, use this same-site link for the explicit CTA:
+
+```html
+<a href="/remixer-intake?invite=be-good-matt-suave">Request to join</a>
+```
+
+Only that destination opens the existing `soundr-interest` dialog directly on Remixers. The landing URL, homepage and support paths do not auto-open it. `_redirects` rewrites the exact intake path and trailing-slash variant to `index.html`; query parameters are read by the page. An unknown, missing or duplicated invitation key shows an error without attributing a request. Visitors can still explicitly choose ordinary Remixers intake.
+
+The frozen `INVITATIONS` mapping in `public/index.html` issues website-local attribution, not upstream database IDs: invitation and cycle key `be-good-matt-suave`, referral key `matt-suave-be-good-invitation`, referring artist `Matt Suave`, referring track `Be Good`. These values identify this invitation permanently, not whichever cycle is current later. Do not recycle them for a future cycle. Caller-supplied artist/track/cycle/referral query values are ignored. This public key is attribution only, not proof of identity, permission, admission or entitlement to stems. Any future backend must validate its own rights and map these website keys explicitly.
+
+The visitor's optional `artist-name` remains separate. Invitation-only phone, Instagram, SoundCloud and note live under a compact optional disclosure. All added fields are declared statically in the same Netlify form, disabled and excluded from ordinary role payloads. Switching roles clears the invitation and optional fields, including when returning to Remixers. Closing or completing the dialog clears them too; reopening from a homepage door is ordinary intake. Following the explicit invitation link again starts a fresh attributed session. Existing required email/first-name/last-name validation, retry behavior and request-session isolation are reused.
+
+Verification here uses only intercepted local browser traffic and synthetic values. It does not establish live Netlify detection/retention, CRM receipt or public availability. Remaining activation steps, outside this task: independent source review; attach the link to the chosen approved landing; authorize the normal publication process; confirm Netlify detects the added fields after deployment; separately authorize a controlled receipt/retention check. No CRM forwarding is added. This candidate must not be pushed, merged or deployed as part of its source-only review.
+
+## Publishing changes
 
 Use a branch and pull request. Once Netlify is connected, updates merged to `main` trigger deployment automatically. Do not put credentials, private notes, or submitted personal data in this public repository.
 
