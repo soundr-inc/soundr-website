@@ -103,6 +103,8 @@
   .lead { font-size: 14px; line-height: 1.5; color: var(--ink-dim); text-wrap: pretty; margin-top: -4px; }
   .sheet form { display: flex; flex-direction: column; gap: 12px; }
   .fields { display: flex; flex-direction: column; gap: 10px; }
+  .invite-extras summary { cursor: pointer; color: var(--ink-dim); font-size: 13px; padding: 8px 0; }
+  .invite-extras .field + .field { margin-top: 10px; }
   .field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
   .field label { font-family: var(--mono); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: rgba(242,237,228,0.34); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .field label span { opacity: .75; text-transform: none; letter-spacing: 0.04em; margin-left: 6px; }
@@ -200,6 +202,7 @@
         <button type="button" class="door" data-path="remixer">Remixers</button>
       </div>
       <button type="button" class="waitlist" data-path="producer-dj-waitlist">DJ? Join the waitlist</button>
+      <p class="fine err" id="inviteError" role="alert" hidden>Invitation not recognized. Choose Remixers to request an invite without a referral.</p>
     </section>
   </main>
 </div>
@@ -220,6 +223,13 @@
       <input type="hidden" name="form-name" value="soundr-interest">
       <input type="hidden" name="audience" id="audiencePath" value="">
       <input type="hidden" name="path" id="intakePath" value="">
+      <fieldset id="inviteFields" hidden disabled>
+        <input type="hidden" name="invitation-key">
+        <input type="hidden" name="cycle-key">
+        <input type="hidden" name="referral-key">
+        <input type="hidden" name="referring-artist">
+        <input type="hidden" name="referring-track">
+      </fieldset>
       <p hidden aria-hidden="true"><label>Leave this empty: <input name="bot-field" tabindex="-1" autocomplete="off"></label></p>
       <h2 class="sheet-title" id="sheetTitle" aria-live="polite"></h2>
       <div class="fields">
@@ -231,6 +241,15 @@
         <div class="pair" id="labelRow" hidden><div class="field"><label for="labelName">Label name</label><input type="text" id="labelName" name="label-name" autocomplete="organization" maxlength="200"></div><div class="field"><label for="roleName">Your role <span>optional</span></label><input type="text" id="roleName" name="role" placeholder="Owner, A&amp;R" maxlength="100"></div></div>
         <div class="field" id="artistField"><label for="artistName" id="artistNameLabel">Artist name <span>optional</span></label><input type="text" id="artistName" name="artist-name" maxlength="200"></div>
         <input type="hidden" name="name" id="fullName" value="">
+        <details class="invite-extras" id="inviteExtras" hidden>
+          <summary>More about you (optional)</summary>
+          <fieldset id="inviteOptionalFields" disabled style="border:0;padding:0;margin:0;min-width:0">
+            <div class="field"><label for="invitePhone">Phone</label><input id="invitePhone" name="phone" type="tel" autocomplete="tel" maxlength="100"></div>
+            <div class="field"><label for="inviteInstagram">Instagram</label><input id="inviteInstagram" name="instagram" type="text" maxlength="200"></div>
+            <div class="field"><label for="inviteSoundcloud">SoundCloud</label><input id="inviteSoundcloud" name="soundcloud" type="text" maxlength="200"></div>
+            <div class="field"><label for="inviteNote">Note</label><input id="inviteNote" name="note" type="text" maxlength="2000"></div>
+          </fieldset>
+        </details>
       </div>
       <button type="submit" class="btn full" id="accessSubmit">Request an invite</button>
       <p class="fine" id="formNote" role="status"></p>
@@ -271,6 +290,24 @@
   var openers = document.querySelectorAll(".card [data-path]");
   var tabs = document.querySelectorAll(".tab");
   var selected = "", pending = false, opener = null, generation = 0, requestId = 0;
+  // Website-owned immutable keys, not upstream database IDs or authorization tokens.
+  // BEGIN GENERATED REMIX INVITATIONS
+  var INVITATIONS = Object.freeze({
+    "be-good-matt-suave": Object.freeze({"invitation-key":"be-good-matt-suave","cycle-key":"be-good-matt-suave","referral-key":"matt-suave-be-good-invitation","referring-artist":"Matt Suave","referring-track":"Be Good"})
+  });
+  // END GENERATED REMIX INVITATIONS
+  var invitation = null;
+  var inviteFields = document.getElementById("inviteFields");
+  var inviteExtras = document.getElementById("inviteExtras");
+  var inviteOptionalFields = document.getElementById("inviteOptionalFields");
+  function setInvitation(value) {
+    invitation = value;
+    inviteFields.disabled = !value;
+    inviteExtras.hidden = !value; inviteExtras.open = false;
+    inviteOptionalFields.disabled = !value;
+    inviteFields.querySelectorAll("input").forEach(function (input) { input.value = value ? value[input.name] : ""; });
+    inviteOptionalFields.querySelectorAll("input").forEach(function (input) { input.value = ""; });
+  }
   var live = document.querySelector('meta[name="soundr-intake-mode"]').content === "netlify"
     && location.protocol === "https:"
     && ["soundr.app", "www.soundr.app"].indexOf(location.hostname) >= 0;
@@ -285,21 +322,28 @@
 
   function setNote(text, err) { note.textContent = text; note.classList.toggle("err", !!err); }
   function setPath(path) {
+    if (path !== selected) setInvitation(null);
     selected = path;
     document.getElementById("audiencePath").value = path; document.getElementById("intakePath").value = path;
     tabs.forEach(function (t) { t.setAttribute("aria-selected", String(t.dataset.path === path)); });
     var c = COPY[path];
     document.getElementById("sheetKicker").textContent = c.kicker;
     title.textContent = c.lead; submit.textContent = c.btn;
+    if (invitation) {
+      document.getElementById("sheetKicker").textContent = "Invited by " + invitation["referring-artist"];
+      title.textContent = "Request to remix " + invitation["referring-track"] + ".";
+      submit.textContent = "Request to join";
+    }
     artistLabel.innerHTML = c.actLabel + " <span>optional</span>";
     document.getElementById("labelRow").hidden = c.act !== "label";
     document.getElementById("artistField").hidden = c.act !== "artist";
-    setNote(live ? c.note : "Design preview. Nothing is sent or saved.", false);
+    setNote(live ? (invitation ? "Soundr will review your request and follow up if there’s a next step." : c.note) : "Design preview. Nothing is sent or saved.", false);
     form.hidden = false; done.hidden = true;
   }
-  function openSheet(path, source) {
+  function openSheet(path, source, invite) {
     var openedGeneration = ++generation;
-    opener = source || null; pending = false; submit.disabled = false; form.reset(); setPath(path);
+    opener = source || null; pending = false; submit.disabled = false; form.reset();
+    setInvitation(null); selected = path; setInvitation(invite || null); setPath(path);
     if (typeof sheet.showModal === "function") { if (!sheet.open) sheet.showModal(); } else { sheet.setAttribute("open", ""); }
     document.body.style.overflow = "hidden";
     setTimeout(function () { if (sheet.open && generation === openedGeneration && !window.matchMedia("(max-width: 720px)").matches) email.focus({ preventScroll: true }); }, 60);
@@ -308,10 +352,12 @@
     generation++;
     if (sheet.open) sheet.close(); else sheet.removeAttribute("open");
     document.body.style.overflow = ""; pending = false; submit.disabled = false; form.reset(); selected = "";
+    setInvitation(null);
     if (opener) opener.focus();
   }
   openers.forEach(function (b) { b.addEventListener("click", function () { openSheet(b.dataset.path, b); }); });
-  tabs.forEach(function (t) { t.addEventListener("click", function () { if (!pending) { form.reset(); setPath(t.dataset.path); } }); });
+  // Keep an invited draft on its active tab; ordinary tabs still reset on reselection.
+  tabs.forEach(function (t) { t.addEventListener("click", function () { if (!pending && (!invitation || selected !== t.dataset.path)) { form.reset(); setPath(t.dataset.path); } }); });
   document.getElementById("closeSheet").addEventListener("click", closeSheet);
   document.getElementById("startAgain").addEventListener("click", closeSheet);
   sheet.addEventListener("cancel", function (e) { e.preventDefault(); closeSheet(); });
@@ -326,12 +372,14 @@
     if (!ln.value.trim()) { setNote("Add your last name too.", true); ln.focus(); return; }
     var lab = document.getElementById("labelName");
     if (selected === "label" && !lab.value.trim()) { setNote("Add your label's name.", true); lab.focus(); return; }
-    var requestGeneration = generation, requestPath = selected, id = ++requestId;
+    var requestGeneration = generation, requestPath = selected, requestInvitation = invitation, id = ++requestId;
     // A late response still may have been received by Netlify, but cannot update another session.
     var isCurrent = function () { return sheet.open && generation === requestGeneration && requestId === id && selected === requestPath; };
     var finish = function () {
       if (!isCurrent()) return;
-      document.getElementById("confirmationSub").textContent = COPY[requestPath].doneSub;
+      document.getElementById("confirmationSub").textContent = requestInvitation
+        ? (live ? "Thanks for requesting to remix " : "Preview request to remix ") + requestInvitation["referring-track"] + (live ? ". We’ll follow up if there’s a next step." : ". Nothing was sent or saved.")
+        : COPY[requestPath].doneSub;
       form.hidden = true; done.hidden = false; done.focus();
     };
     if (!live) { finish(); return; }
@@ -348,6 +396,13 @@
 
   // soundr.app/support is printed on Stripe receipts and served by a rewrite (see _redirects): land on the support section.
   var path = location.pathname.replace(/\/+$/, "").toLowerCase();
+  // Only the explicit CTA destination opens intake; the invitation landing is untouched.
+  if (location.pathname === "/remixer-intake" || location.pathname === "/remixer-intake/") {
+    var keys = new URLSearchParams(location.search).getAll("invite");
+    var key = keys.length === 1 ? keys[0] : "";
+    if (Object.prototype.hasOwnProperty.call(INVITATIONS, key)) openSheet("remixer", document.querySelector('.door[data-path="remixer"]'), INVITATIONS[key]);
+    else document.getElementById("inviteError").hidden = false;
+  }
   if (path === "/support") {
     var t = document.getElementById("support");
     if (t) { var root = document.documentElement, prev = root.style.scrollBehavior; root.style.scrollBehavior = "auto"; t.scrollIntoView(); root.style.scrollBehavior = prev; }

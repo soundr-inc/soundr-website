@@ -3,12 +3,13 @@ const { chromium, webkit } = require(process.env.PLAYWRIGHT_MODULE || 'playwrigh
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const siteRoutes = require('./site-routes.cjs');
 const root = path.join(__dirname, '../public');
 const source = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const paths = ['artist', 'label', 'remixer', 'producer-dj-waitlist'];
 assert.match(source, /name="soundr-intake-mode" content="netlify"/);
 assert.doesNotMatch(source, /user-scalable\s*=\s*no|maximum-scale\s*=|name="robots"/);
-assert.equal(fs.readFileSync(path.join(root, '_redirects'), 'utf8'), '/support /index.html 200\n/support/ /index.html 200\n');
+assert(fs.readFileSync(path.join(root, '_redirects'), 'utf8').startsWith('/support /index.html 200\n/support/ /index.html 200\n/remixer-intake /index.html 200\n/remixer-intake/ /index.html 200\n'));
 (async () => {
   const browser = await (process.env.BROWSER === 'webkit' ? webkit : chromium).launch();
   const findings = [];
@@ -21,6 +22,7 @@ assert.equal(fs.readFileSync(path.join(root, '_redirects'), 'utf8'), '/support /
       window.fetch = (...args) => original(...args).finally(() => { window.finishedRequests++; });
     });
     const errors = [], payloads = [];
+    const serve = siteRoutes(root);
     page.on('pageerror', e => errors.push(e.message));
     let html = source, outcome = 'success', release;
     await context.route('**/*', async route => {
@@ -36,9 +38,11 @@ assert.equal(fs.readFileSync(path.join(root, '_redirects'), 'utf8'), '/support /
         if (result === 'timeout') return; // Exercise the actual 15-second abort deadline.
         return route.fulfill({ status: result === 'error' ? 503 : 200, body: 'local fixture' });
       }
-      const font = new URL(req.url()).pathname.match(/^\/assets\/fonts\/([a-z0-9-]+\.ttf)$/)?.[1];
-      if (font) return route.fulfill({ contentType: 'font/ttf', body: fs.readFileSync(path.join(root, 'assets/fonts', font)) });
-      return req.isNavigationRequest() ? route.fulfill({ contentType: 'text/html', body: html }) : route.abort();
+      const { pathname } = new URL(req.url());
+      if (req.isNavigationRequest() && req.method() === 'GET' && (pathname === '/' || pathname === '/unrelated')) {
+        return route.fulfill({ contentType: 'text/html', body: html });
+      }
+      return serve(route);
     });
     const choose = audience => page.locator(`.card [data-path="${audience}"]`).click();
     const fill = async () => {
@@ -47,6 +51,95 @@ assert.equal(fs.readFileSync(path.join(root, '_redirects'), 'utf8'), '/support /
       await page.locator('#lastName').fill('Name');
     };
     const settled = () => page.waitForFunction(() => !document.querySelector('#accessSubmit').disabled);
+    const inviteHref = '/remixer-intake?invite=be-good-matt-suave';
+
+    const attribution = {
+      'invitation-key': 'be-good-matt-suave', 'cycle-key': 'be-good-matt-suave',
+      'referral-key': 'matt-suave-be-good-invitation', 'referring-artist': 'Matt Suave', 'referring-track': 'Be Good'
+    };
+    const noInvitation = async () => {
+      assert.equal(await page.locator('#inviteExtras').isVisible(), false);
+      const data = await page.locator('#accessForm').evaluate(form => Object.fromEntries(new FormData(form)));
+      for (const key of [...Object.keys(attribution), 'phone', 'instagram', 'soundcloud', 'note']) assert.equal(Object.hasOwn(data, key), false, key);
+    };
+    const clickInvitation = async () => {
+      assert.equal((await page.goto('https://soundr.app/remix-invite/be-good-matt-suave')).status(), 200);
+      assert.equal(await page.locator('#sheet').isVisible(), false, 'canonical landing must not auto-open intake');
+      await page.getByRole('link', { name: 'Request to join' }).click();
+      await page.waitForURL(`https://soundr.app${inviteHref}`);
+      assert.equal(await page.locator('.tab[data-path="remixer"]').getAttribute('aria-selected'), 'true');
+      assert.equal(await page.locator('#intakePath').inputValue(), 'remixer');
+      assert.equal(await page.locator('#sheet').isVisible(), true);
+      assert.match(await page.locator('#sheetTitle').innerText(), /Be Good/);
+      assert.equal(await page.locator('#sheetKicker').textContent(), 'Invited by Matt Suave');
+    };
+    await clickInvitation();
+    const beforeInvite = payloads.length;
+    for (const [field, value, note] of [
+      ['#accessEmail', 'invalid', /email/], ['#accessEmail', 'qa@example.com', /first name/], ['#firstName', 'Test &', /last name/]
+    ]) {
+      await page.locator(field).fill(value); await page.locator('#accessSubmit').click();
+      assert.match(await page.locator('#formNote').innerText(), note);
+      assert.equal(payloads.length, beforeInvite);
+    }
+    await page.locator('#lastName').fill('Name');
+    await page.locator('#accessSubmit').click();
+    await page.locator('#confirmation').waitFor(); await settled();
+    assert.deepEqual(payloads.at(-1), {
+      'form-name': 'soundr-interest', audience: 'remixer', path: 'remixer', 'bot-field': '',
+      email: 'qa@example.com', 'first-name': 'Test &', 'last-name': 'Name', name: 'Test & Name',
+      'label-name': '', role: '', 'artist-name': '', ...attribution, phone: '', instagram: '', soundcloud: '', note: ''
+    });
+    assert.match(await page.locator('#confirmationSub').innerText(), /requesting to remix Be Good/);
+    await page.locator('#startAgain').click(); await choose('remixer'); await noInvitation();
+    assert.equal(await page.locator('#artistName').inputValue(), '');
+    await clickInvitation(); await fill();
+    await page.locator('#artistName').fill('Visitor Artist');
+    await page.locator('#inviteExtras summary').click();
+    const extras = { phone: '+1 212 555 0100', instagram: '@visitor', soundcloud: 'soundcloud.com/visitor', note: 'My version & details' };
+    for (const [name, value] of Object.entries(extras)) await page.locator(`#inviteOptionalFields [name="${name}"]`).fill(value);
+    // Clicking the already-selected role must not reset optional values or attribution.
+    await page.locator('.tab[data-path="remixer"]').click();
+    outcome = 'error'; await page.locator('#accessSubmit').click();
+    await page.waitForFunction(() => document.querySelector('#formNote').classList.contains('err')); await settled();
+    for (const [name, value] of Object.entries(extras)) assert.equal(await page.locator(`#inviteOptionalFields [name="${name}"]`).inputValue(), value);
+    outcome = 'success'; await page.locator('#accessSubmit').click();
+    await page.locator('#confirmation').waitFor(); await settled();
+    for (const [key, value] of Object.entries({ ...attribution, ...extras, 'artist-name': 'Visitor Artist' })) assert.equal(payloads.at(-1)[key], value);
+    // A held invitation response cannot credit or confirm an ordinary reopened session.
+    await clickInvitation(); await fill(); const oldInvite = { result: 'success' }; outcome = oldInvite;
+    await page.locator('#accessSubmit').click();
+    await page.waitForFunction(() => document.querySelector('#accessSubmit').disabled);
+    await page.locator('#closeSheet').click(); await choose('remixer'); await noInvitation();
+    oldInvite.release(); await page.waitForFunction(() => window.finishedRequests >= 1); await settled();
+    assert.equal(await page.locator('#confirmation').isVisible(), false);
+    await fill(); outcome = 'success'; await page.locator('#accessSubmit').click();
+    await page.locator('#confirmation').waitFor(); await settled();
+    assert.equal(payloads.at(-1)['referral-key'], undefined);
+    assert.equal(await page.locator('#confirmationSub').innerText(), "We'll be in touch.");
+    for (const role of ['artist', 'label', 'producer-dj-waitlist']) {
+      await clickInvitation(); await page.locator('#inviteExtras summary').click(); await page.locator('#inviteInstagram').fill('@stale');
+      await page.locator(`.tab[data-path="${role}"]`).click(); await noInvitation();
+      await page.locator('.tab[data-path="remixer"]').click(); await noInvitation();
+      assert.equal(await page.locator('#inviteInstagram').inputValue(), '');
+      await page.locator('#closeSheet').click(); await choose('remixer'); await noInvitation();
+    }
+    for (const query of ['', '?invite=unknown', '?invite=__proto__', '?invite=Be-Good-Matt-Suave', '?invite=%3Cbad%3E', '?invite=be-good-matt-suave&invite=unknown']) {
+      const before = payloads.length;
+      await page.goto(`https://soundr.app/remixer-intake${query}`);
+      assert.equal(await page.locator('#sheet').isVisible(), false);
+      assert.equal(await page.locator('#inviteError').isVisible(), true);
+      await choose('remixer'); await noInvitation();
+      assert.equal(payloads.length, before);
+    }
+    await page.goto(`https://soundr.app${inviteHref}&referring-artist=Other&cycle-key=other&artist-name=Inviter`);
+    await fill(); await page.locator('#accessSubmit').click(); await page.locator('#confirmation').waitFor(); await settled();
+    for (const [key, value] of Object.entries(attribution)) assert.equal(payloads.at(-1)[key], value);
+    assert.equal(payloads.at(-1)['artist-name'], '');
+    for (const url of ['https://soundr.app/?invite=be-good-matt-suave', 'https://soundr.app/support?invite=be-good-matt-suave', 'https://soundr.app/unrelated?invite=be-good-matt-suave']) {
+      await page.goto(url); assert.equal(await page.locator('#sheet').isVisible(), false);
+    }
+    console.log('PASS invitation CTA handoff, Remixers selection, minimum fields, exact mapped payload, optional socials/retry, track confirmation, invalid keys, ignored caller attribution, role and close/reopen reset, stale response isolation');
     for (const audience of paths) {
       await page.goto('https://soundr.app/');
       await choose(audience);
