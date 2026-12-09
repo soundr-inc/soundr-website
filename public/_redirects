@@ -2,3 +2,9 @@
 /support/ /index.html 200
 /remixer-intake /index.html 200
 /remixer-intake/ /index.html 200
+
+# BEGIN GENERATED REMIX INVITATIONS
+/remix-invite/be-good-matt-suave /assets/remix-invite/pages/be-good-matt-suave.html 200!
+/remix-invite /assets/remix-invite/pages/_not-found.html 404!
+/remix-invite/* /assets/remix-invite/pages/_not-found.html 404!
+# END GENERATED REMIX INVITATIONS

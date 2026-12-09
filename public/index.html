@@ -291,12 +291,11 @@
   var tabs = document.querySelectorAll(".tab");
   var selected = "", pending = false, opener = null, generation = 0, requestId = 0;
   // Website-owned immutable keys, not upstream database IDs or authorization tokens.
+  // BEGIN GENERATED REMIX INVITATIONS
   var INVITATIONS = Object.freeze({
-    "be-good-matt-suave": Object.freeze({
-      "invitation-key": "be-good-matt-suave", "cycle-key": "be-good-matt-suave",
-      "referral-key": "matt-suave-be-good-invitation", "referring-artist": "Matt Suave", "referring-track": "Be Good"
-    })
+    "be-good-matt-suave": Object.freeze({"invitation-key":"be-good-matt-suave","cycle-key":"be-good-matt-suave","referral-key":"matt-suave-be-good-invitation","referring-artist":"Matt Suave","referring-track":"Be Good"})
   });
+  // END GENERATED REMIX INVITATIONS
   var invitation = null;
   var inviteFields = document.getElementById("inviteFields");
   var inviteExtras = document.getElementById("inviteExtras");
@@ -330,11 +329,15 @@
     var c = COPY[path];
     document.getElementById("sheetKicker").textContent = c.kicker;
     title.textContent = c.lead; submit.textContent = c.btn;
-    if (invitation) { title.textContent = "Request to remix " + invitation["referring-track"] + " by " + invitation["referring-artist"] + "."; submit.textContent = "Request to join"; }
+    if (invitation) {
+      document.getElementById("sheetKicker").textContent = "Invited by " + invitation["referring-artist"];
+      title.textContent = "Request to remix " + invitation["referring-track"] + ".";
+      submit.textContent = "Request to join";
+    }
     artistLabel.innerHTML = c.actLabel + " <span>optional</span>";
     document.getElementById("labelRow").hidden = c.act !== "label";
     document.getElementById("artistField").hidden = c.act !== "artist";
-    setNote(live ? c.note : "Design preview. Nothing is sent or saved.", false);
+    setNote(live ? (invitation ? "Soundr will review your request and follow up if there’s a next step." : c.note) : "Design preview. Nothing is sent or saved.", false);
     form.hidden = false; done.hidden = true;
   }
   function openSheet(path, source, invite) {
@@ -374,7 +377,7 @@
     var finish = function () {
       if (!isCurrent()) return;
       document.getElementById("confirmationSub").textContent = requestInvitation
-        ? (live ? "Your request to remix " : "Preview request to remix ") + requestInvitation["referring-track"] + " by " + requestInvitation["referring-artist"] + (live ? " has been received. We'll be in touch." : ". Nothing was sent or saved.")
+        ? (live ? "Thanks for requesting to remix " : "Preview request to remix ") + requestInvitation["referring-track"] + (live ? ". We’ll follow up if there’s a next step." : ". Nothing was sent or saved.")
         : COPY[requestPath].doneSub;
       form.hidden = true; done.hidden = false; done.focus();
     };
@@ -396,7 +399,7 @@
   if (location.pathname === "/remixer-intake" || location.pathname === "/remixer-intake/") {
     var keys = new URLSearchParams(location.search).getAll("invite");
     var key = keys.length === 1 ? keys[0] : "";
-    if (Object.prototype.hasOwnProperty.call(INVITATIONS, key)) openSheet("remixer", null, INVITATIONS[key]);
+    if (Object.prototype.hasOwnProperty.call(INVITATIONS, key)) openSheet("remixer", document.querySelector('.door[data-path="remixer"]'), INVITATIONS[key]);
     else document.getElementById("inviteError").hidden = false;
   }
   if (path === "/support") {
