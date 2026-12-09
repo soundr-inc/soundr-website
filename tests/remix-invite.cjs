@@ -96,6 +96,32 @@ async function journey(browser, fixture, entries) {
   });
   const lastPost = entry => assert.deepEqual(posts.at(-1), { url: origin + '/', type: 'application/x-www-form-urlencoded', data: expected(entry) });
   try {
+    const ordinaryDoor = page.locator('.card [data-path=remixer]');
+    const remixerTab = page.locator('.tab[data-path=remixer]');
+    const ordinaryReselection = [];
+    for (const entry of ['homepage', 'closed invite', 'switched from invite']) {
+      await page.goto(preview + (entry === 'homepage' ? '/' : firstHref));
+      if (entry === 'closed invite') await page.locator('#closeSheet').click();
+      if (entry === 'switched from invite') {
+        await page.locator('.tab[data-path=artist]').click();
+        await remixerTab.click();
+      } else await ordinaryDoor.click();
+      const email = page.locator('#accessEmail');
+      await email.fill('draft@example.com');
+      await remixerTab.click();
+      if (await email.inputValue() !== '') ordinaryReselection.push(`${entry}: draft retained`);
+      await fill(); await submit.click(); await done.waitFor();
+      await remixerTab.click();
+      if (await done.isVisible() || !(await submit.isVisible()) || await email.inputValue() !== '') {
+        ordinaryReselection.push(`${entry}: blank form not restored after confirmation`);
+      }
+      const data = await page.locator('#accessForm').evaluate(form => new FormData(form).has('referral-key'));
+      assert.equal(data, false, `${entry}: must not acquire attribution`);
+    }
+    assert.equal(posts.length, 0, 'ordinary preview must not POST');
+    assert.deepEqual(ordinaryReselection, [], 'ordinary active-tab reselection matches the existing reset behavior');
+    console.log('PASS ordinary active Remixers tab clears drafts and reopens a blank form after confirmation, including after closing or switching from an invite');
+
     for (const [width, height, label] of [[1440, 900, 'desktop'], [320, 568, 'phone-320'], [667, 320, 'landscape']]) {
       await page.setViewportSize({ width, height });
       await page.goto(origin + firstPath);
@@ -132,7 +158,6 @@ async function journey(browser, fixture, entries) {
     await sheet.waitFor();
     await page.keyboard.press('Escape');
     assert.equal(await sheet.isVisible(), false);
-    const ordinaryDoor = page.locator('.card [data-path=remixer]');
     assert.equal(await ordinaryDoor.evaluate(door => door === document.activeElement), true);
     await ordinaryDoor.click();
     await fill(); await submit.click(); await done.waitFor(); lastPost(null);

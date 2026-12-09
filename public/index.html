@@ -356,7 +356,8 @@
     if (opener) opener.focus();
   }
   openers.forEach(function (b) { b.addEventListener("click", function () { openSheet(b.dataset.path, b); }); });
-  tabs.forEach(function (t) { t.addEventListener("click", function () { if (!pending && selected !== t.dataset.path) { form.reset(); setPath(t.dataset.path); } }); });
+  // Keep an invited draft on its active tab; ordinary tabs still reset on reselection.
+  tabs.forEach(function (t) { t.addEventListener("click", function () { if (!pending && (!invitation || selected !== t.dataset.path)) { form.reset(); setPath(t.dataset.path); } }); });
   document.getElementById("closeSheet").addEventListener("click", closeSheet);
   document.getElementById("startAgain").addEventListener("click", closeSheet);
   sheet.addEventListener("cancel", function (e) { e.preventDefault(); closeSheet(); });
